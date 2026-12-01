@@ -1,0 +1,14 @@
+services:
+  tcaptcha-solver:
+    build: .
+    image: tcaptcha-solver:latest
+    container_name: tcaptcha-solver
+    ports:
+      - "8765:8765"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TCAPTCHA_HOST: 0.0.0.0
+    shm_size: "1gb" # chromium needs a bigger /dev/shm
+    restart: unless-stopped
