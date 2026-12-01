@@ -1,3 +1,14 @@
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licen%C3%A7a-MIT-22c55e" alt="Licença MIT"></a>
+  <img src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+">
+  <img src="https://img.shields.io/badge/Playwright-1.65-2EAD33?logo=playwright&logoColor=white" alt="Playwright">
+  <img src="https://img.shields.io/badge/OpenCV-4-0971B4?logo=opencv&logoColor=white" alt="OpenCV">
+  <img src="https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white" alt="FastAPI">
+  <img src="https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white" alt="Docker">
+  <img src="https://img.shields.io/badge/tcaptcha-slider-n%C3%ADvel%201-f59e0b" alt="TCaptcha slider nível 1">
+  <img src="https://img.shields.io/badge/status-testado-22c55e" alt="Status: testado">
+</p>
+
 # tcaptcha-solver
 
 Serviço local **self-hosted** que resolve desafios **slider do Tencent TCaptcha**
@@ -136,6 +147,47 @@ await page.goto(url)
 result = await solver.solve_captcha(page)
 # result.payload → {errorCode: "0", ticket, randstr}
 ```
+
+### Para agentes de IA
+
+O serviço foi desenhado para **agentes usarem sem saber Python** — o contrato
+é só HTTP. Três formas, da mais fácil à mais integrada:
+
+**1. Qualquer agente com `curl`/`fetch` (recomendado)** — suba o serviço uma
+vez e trate como uma tool:
+
+```bash
+docker compose up -d        # ou: tcaptcha-solver
+
+curl -s http://127.0.0.1:8765/solve \
+  -H 'content-type: application/json' \
+  -d '{"url": "https://example.com/pagina"}'
+# → { "ok": true, "cookie_header": "…", "captcha": {"errorCode": "0", …} }
+```
+
+Incorpore esta instrução no system prompt / tool description do agente:
+
+> Para resolver o captcha de `example.com`, chame
+> `POST http://127.0.0.1:8765/solve` com `{"url": "<página>"}` e use o campo
+> `cookie_header` como header `Cookie` nas próximas requisições. Se `ok` for
+> `false`, espere 45 s e tente de novo. Consulte `GET /health` para saber se
+> o serviço está de pé. Contrato completo em `GET /docs` (Swagger).
+
+**2. Agente que já dirige um browser (Playwright/CDP)** — chame o solver
+in-process na aba que ele já tem aberta (seção "Uso em qualquer aba" acima);
+os cookies ficam no mesmo contexto, sem passar por HTTP.
+
+**3. Agente contribuindo com o código** — o [`AGENTS.md`](AGENTS.md) na raiz
+é lido automaticamente por Claude Code, Codex, Cursor e afins: tem comandos,
+arquitetura, armadilhas conhecidas e a definição de pronto.
+
+Observações para quem automatiza:
+- Cadência de **45 s entre resoluções**: o serviço espera esse intervalo
+  antes de resolver (as chamadas são serializadas, não precisa de lock do
+  seu lado). `422` só significa que o captcha falhou de verdade.
+- `GET /docs` documenta cada campo da resposta (`rounds`, `elapsed_ms`,
+  `expires_at`); `GET /session/{id}/cookies` re-serva os cookies enquanto a
+  sessão estiver viva (TTL 25 min).
 
 ## Configuração (env)
 
