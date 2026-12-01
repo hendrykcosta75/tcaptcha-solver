@@ -1,8 +1,8 @@
 FROM python:3.12-slim
 
-# Chromium runtime deps for Playwright
+# libatomic1: required by the playwright CLI (node); the rest by chromium
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates fonts-liberation \
+    ca-certificates curl fonts-liberation libatomic1 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
