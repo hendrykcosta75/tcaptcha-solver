@@ -14,6 +14,7 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "httpx>=0.27",
+    "mcp>=2.0.0",
 ]
 
 [project.optional-dependencies]
@@ -26,6 +27,7 @@ dev = [
 
 [project.scripts]
 tcaptcha-solver = "tcaptcha_solver.api:main"
+tcaptcha-mcp = "tcaptcha_solver.mcp_server:main"
 
 [project.urls]
 Homepage = "https://github.com/hendrykcosta75/tcaptcha-solver"
