@@ -3,7 +3,8 @@
 Runs over stdio. The browsing session is created lazily on the first call and
 reused afterwards, so cookies persist across calls and the challenge flow runs
 at most once per process. Logs go to stderr only (stdout is the MCP channel).
-Credentials are read from local config and never reach callers or logs.
+Credentials come from tool params or local config and are never returned
+or logged.
 """
 
 from __future__ import annotations
@@ -153,17 +154,28 @@ async def _login_outcome(page: Any, timeout: float) -> Outcome:
 
 
 @mcp.tool()
-async def login() -> dict[str, Any]:
+async def login(username: str = "", password: str = "") -> dict[str, Any]:
     """Log in on the platform using the locally configured credentials.
 
     Fills the login form, handles any challenge that appears on the way and
-    checks the outcome. Credentials live in the local server config and are
-    never exposed to the caller. Returns {ok, message, elapsed_ms}.
+    checks the outcome. Pass username and password to use specific
+    credentials, or leave both empty to use the ones configured in the
+    local service .env. Credentials are never returned or logged.
+    Returns {ok, message, credentials_source, elapsed_ms}.
+
+    Args:
+        username: Account login to use (optional; with password, or neither).
+        password: Account password to use (optional; with username, or neither).
     """
-    if not settings.login_user or not settings.login_pass:
+    if bool(username) != bool(password):
+        raise ValueError("pass both username and password, or neither")
+    user = username or settings.login_user
+    secret = password or settings.login_pass
+    source = "params" if username else "config"
+    if not user or not secret:
         raise ValueError(
-            "credentials not configured: set TCAPTCHA_LOGIN_USER and "
-            "TCAPTCHA_LOGIN_PASS in the service .env"
+            "no credentials: pass username+password or set TCAPTCHA_LOGIN_USER "
+            "and TCAPTCHA_LOGIN_PASS in the service .env"
         )
     if not settings.target_url:
         raise ValueError("TCAPTCHA_TARGET_URL is not configured")
@@ -189,8 +201,8 @@ async def login() -> dict[str, Any]:
             if not await form.count():
                 raise ValueError("login form not found (no <form> around password field)")
 
-            await form.locator('input[type="text"]').first.fill(settings.login_user)
-            await pw.fill(settings.login_pass)
+            await form.locator('input[type="text"]').first.fill(user)
+            await pw.fill(secret)
 
             # the challenge may open while typing and its callback submits the
             # form by itself — solve first, re-check the outcome, click only
@@ -237,6 +249,7 @@ async def login() -> dict[str, Any]:
         return {
             "ok": ok,
             "message": message,
+            "credentials_source": source,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000),
         }
 
