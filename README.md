@@ -189,6 +189,29 @@ Observações para quem automatiza:
   `expires_at`); `GET /session/{id}/cookies` re-serva os cookies enquanto a
   sessão estiver viva (TTL 25 min).
 
+## MCP (server local)
+
+O projeto também roda como **MCP server** (stdio) expondo uma tool de dados —
+é o contrato que os agentes leem:
+
+| Tool | Params | Retorna |
+|------|--------|---------|
+| `fetch_page` | `url` | `{url, title, text, chars, elapsed_ms}` |
+
+Registro em qualquer cliente MCP (Claude Desktop, opencode, etc.):
+
+```json
+{
+  "mcpServers": {
+    "tcaptcha-solver": { "command": "tcaptcha-mcp" }
+  }
+}
+```
+
+- A sessão de browser fica viva entre chamadas do mesmo processo: o primeiro
+  `fetch_page` custa ~12 s (preparação da sessão); os seguintes ~1 s.
+- Logs vão para o stderr (stdout é o canal MCP).
+
 ## Configuração (env)
 
 Prefixo `TCAPTCHA_` — ver `src/tcaptcha_solver/config.py` e `.env.example`:

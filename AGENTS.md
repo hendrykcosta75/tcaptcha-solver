@@ -25,6 +25,7 @@ pytest -q                          # 15 testes unitários (sintéticos, offline)
 TCAPTCHA_TARGET_URL="https://…" python scripts/test_solve.py
 
 tcaptcha-solver                    # sobe a API em 127.0.0.1:8765
+tcaptcha-mcp                       # MCP server (stdio, tool fetch_page)
 docker compose up --build          # alternativa Docker
 ```
 
@@ -39,6 +40,7 @@ Rodar **os três checks** (ruff, mypy, pytest) antes de considerar pronto.
 | `src/tcaptcha_solver/human_drag.py` | arraste humano via CDP (pre-moves, jitter, ease-out, overshoot) |
 | `src/tcaptcha_solver/api.py` | FastAPI: `/solve`, `/session/*`, `/health`; um context Playwright por chamada |
 | `src/tcaptcha_solver/config.py` | Settings `TCAPTCHA_*` (lê `.env`) |
+| `src/tcaptcha_solver/mcp_server.py` | MCP server (stdio): tool `fetch_page(url)` → `{title, text}`; sessão persistente entre chamadas |
 | `scripts/test_solve.py` | dry-run e2e com debug em `artifacts/solve_test/` |
 | `scripts/harness.py` | cliente Python de exemplo da API |
 
