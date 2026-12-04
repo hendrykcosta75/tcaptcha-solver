@@ -93,9 +93,12 @@ sucesso = resposta de `cap_union_new_verify` com `errorCode: "0"`.
    não faz nada. Além disso o outcome só pode ser avaliado com
    `readyState === 'complete'` — durante a navegação o DOM sem form parece
    um login OK (falso positivo já acontecido). Falha = volta pro form **sem
-   mensagem de erro visível**. Testar login só com credenciais dummy
-   (usuário inexistente, passadas como params): falhas de login são contadas
-   no servidor. Params de credencial vêm sempre juntos (os dois ou nenhum).
+   mensagem de erro visível**. **Testes: só dummy** (usuário inexistente,
+passado como params). **Uso real: só `.env`** (`TCAPTCHA_LOGIN_USER/PASS`) e
+chamar `login` sem params de credencial (`credentials_source: "config"`) —
+assim a senha real nunca entra em transcript de agente, log ou commit.
+Falhas de login são contadas no servidor; params de credencial vêm sempre
+juntos (os dois ou nenhum).
 9. **Exceções lançadas dentro de tools MCP viram `Error executing tool <nome>`
    sem a mensagem** (o SDK v2 embrulha tudo em `UnexpectedToolError`; o
    traceback original só aparece no stderr do server — `claude --debug`).
