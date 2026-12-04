@@ -1,8 +1,9 @@
-"""MCP server: expose page-data fetching as a tool for AI agents.
+"""MCP server: data tools for AI agents (page fetching, session login).
 
 Runs over stdio. The browsing session is created lazily on the first call and
 reused afterwards, so cookies persist across calls and the challenge flow runs
 at most once per process. Logs go to stderr only (stdout is the MCP channel).
+Credentials are read from local config and never reach callers or logs.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import asyncio
 import logging
 import sys
 import time
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 
@@ -107,6 +108,135 @@ async def fetch_page(url: str) -> dict[str, Any]:
             "title": title,
             "text": text,
             "chars": len(text),
+            "elapsed_ms": round((time.perf_counter() - t0) * 1000),
+        }
+
+
+# First short visible line that looks like a rejected-login message. Only
+# site-provided text is ever returned — never field values.
+_LOGIN_ERROR_JS = """
+() => {
+  const lines = (document.body?.innerText || '').split('\\n').map(s => s.trim()).filter(Boolean);
+  return lines.find(s =>
+    s.length < 200 && /(incorret|inv[áa]lid|n[ãa]o encontr|bloquead|expirad|negad)/i.test(s)
+  ) || null;
+}
+"""
+
+Outcome = tuple[Literal["ok", "error", "pending"], str]
+
+
+async def _login_outcome(page: Any, timeout: float) -> Outcome:
+    """Poll the post-submit outcome.
+
+    Only a fully loaded page counts: during navigation the DOM has no form
+    yet, which would look like a success. Success = loaded page without the
+    password field (logged-in view); rejection = the form comes back (the
+    site shows no visible error message, it just returns to the form).
+    """
+    t0 = time.monotonic()
+    deadline = t0 + timeout
+    while time.monotonic() < deadline:
+        try:
+            if await page.evaluate("() => document.readyState") == "complete":
+                if not await page.locator('input[type="password"]').count():
+                    return "ok", "logged in"
+                err = await page.evaluate(_LOGIN_ERROR_JS)
+                if err:
+                    return "error", str(err)
+                if time.monotonic() - t0 > 4.0:
+                    return "error", "login failed — returned to the login form"
+        except Exception:  # noqa: BLE001 — navigation destroyed the context; retry
+            pass
+        await asyncio.sleep(0.5)
+    return "pending", ""
+
+
+@mcp.tool()
+async def login() -> dict[str, Any]:
+    """Log in on the platform using the locally configured credentials.
+
+    Fills the login form, handles any challenge that appears on the way and
+    checks the outcome. Credentials live in the local server config and are
+    never exposed to the caller. Returns {ok, message, elapsed_ms}.
+    """
+    if not settings.login_user or not settings.login_pass:
+        raise ValueError(
+            "credentials not configured: set TCAPTCHA_LOGIN_USER and "
+            "TCAPTCHA_LOGIN_PASS in the service .env"
+        )
+    if not settings.target_url:
+        raise ValueError("TCAPTCHA_TARGET_URL is not configured")
+
+    global _session_established
+    t0 = time.perf_counter()
+    async with _state_lock:
+        page = await _get_page()
+        assert _solver is not None
+        state: Literal["ok", "error", "pending"] = "pending"
+        message = ""
+        try:
+            await page.goto(
+                settings.target_url,
+                wait_until="domcontentloaded",
+                timeout=settings.page_load_timeout_ms,
+            )
+            await asyncio.sleep(1.0)
+
+            pw = page.locator('input[type="password"]').first
+            await pw.wait_for(state="visible", timeout=10_000)
+            form = pw.locator("xpath=ancestor::form[1]")
+            if not await form.count():
+                raise ValueError("login form not found (no <form> around password field)")
+
+            await form.locator('input[type="text"]').first.fill(settings.login_user)
+            await pw.fill(settings.login_pass)
+
+            # the challenge may open while typing and its callback submits the
+            # form by itself — solve first, re-check the outcome, click only
+            # if still on the login form
+            if await _solver._captcha_present(page):
+                await _solver.solve_captcha(page, trigger=False)
+                state, message = await _login_outcome(page, timeout=8)
+
+            if state == "pending":
+                # the visible "Entrar" is an <a href="javascript:submeter(...)">
+                # (the real input[type=submit] is display:none and the form's
+                # onsubmit returns false — everything is driven by JS: validate
+                # -> captchaShow() -> onSubmit(ticket) -> form.submit())
+                try:
+                    await page.locator('a[href*="javascript:submeter"]').first.click(timeout=5_000)
+                except Exception:  # noqa: BLE001 — anchor missing or covered
+                    try:
+                        await page.evaluate(
+                            "() => { if (typeof captchaShow === 'function') captchaShow(); }"
+                        )
+                    except Exception:  # noqa: BLE001 — page may navigate away
+                        pass
+                for _ in range(24):  # challenge opens right after submit
+                    if await _solver._captcha_present(page):
+                        result = await _solver.solve_captcha(page, trigger=False)
+                        if not result.ok:
+                            log.warning("login challenge not solved (%s)", result.error)
+                        break
+                    if not await pw.count():
+                        break
+                    await asyncio.sleep(0.25)
+                state, message = await _login_outcome(page, timeout=12)
+
+            if state == "pending":
+                message = "no confirmation after submit"
+        except Exception as exc:
+            if "closed" in str(exc).lower():
+                _reset()
+            raise
+
+        ok = state == "ok"
+        if ok:
+            _session_established = True
+        return {
+            "ok": ok,
+            "message": message,
             "elapsed_ms": round((time.perf_counter() - t0) * 1000),
         }
 

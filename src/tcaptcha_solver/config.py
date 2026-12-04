@@ -6,9 +6,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TCAPTCHA_", env_file=".env", extra="ignore")
 
-    # Page where the captcha can be shown; used when POST /solve has no url.
+    # Page where the captcha can be shown; used by POST /solve when no
+    # url is given in the request body.
     # Never commit a real target: set it in .env (see .env.example).
     target_url: str = ""
+
+    # Credentials for the MCP login tool — .env only, never committed,
+    # never exposed to callers (the tool returns just ok/message).
+    login_user: str = ""
+    login_pass: str = ""
     host: str = "127.0.0.1"
     port: int = 8765
 
