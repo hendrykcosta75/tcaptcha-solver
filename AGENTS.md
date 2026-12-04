@@ -40,7 +40,7 @@ Rodar **os três checks** (ruff, mypy, pytest) antes de considerar pronto.
 | `src/tcaptcha_solver/human_drag.py` | arraste humano via CDP (pre-moves, jitter, ease-out, overshoot) |
 | `src/tcaptcha_solver/api.py` | FastAPI: `/solve`, `/session/*`, `/health`; um context Playwright por chamada |
 | `src/tcaptcha_solver/config.py` | Settings `TCAPTCHA_*` (lê `.env`) |
-| `src/tcaptcha_solver/mcp_server.py` | MCP server (stdio): tool `fetch_page(url)` → `{title, text}`; sessão persistente entre chamadas |
+| `src/tcaptcha_solver/mcp_server.py` | MCP server (stdio): `fetch_page(url)` → `{title, text}` e `login()` (credenciais via `.env`, nunca expostas); sessão persistente entre chamadas |
 | `scripts/test_solve.py` | dry-run e2e com debug em `artifacts/solve_test/` |
 | `scripts/harness.py` | cliente Python de exemplo da API |
 
@@ -86,6 +86,15 @@ sucesso = resposta de `cap_union_new_verify` com `errorCode: "0"`.
    (`.tc-slider-normal`, `#slideBg`, `.tc-fg-item`, `#captcha_close`) e o
    endpoint `cap_union_new_verify` são do TCaptcha padrão da Tencent — vale
    para qualquer site que use o widget, não é específico de site nenhum.
+8. **O fluxo de login é 100% JS**: o `input[type=submit]` do form é
+   `display:none`, o `form.onsubmit` retorna `false`, e o botão visível é um
+   `<a href="javascript:submeter(...)">` → valida → `captchaShow()` →
+   verify → `onSubmit(token)` → `form.submit()`. Clicar no input escondido
+   não faz nada. Além disso o outcome só pode ser avaliado com
+   `readyState === 'complete'` — durante a navegação o DOM sem form parece
+   um login OK (falso positivo já acontecido). Falha = volta pro form **sem
+   mensagem de erro visível**. Testar login só com credenciais dummy
+   (usuário inexistente): falhas de login são contadas no servidor.
 
 ## Testes
 

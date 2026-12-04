@@ -197,6 +197,11 @@ O projeto também roda como **MCP server** (stdio) expondo uma tool de dados —
 | Tool | Params | Retorna |
 |------|--------|---------|
 | `fetch_page` | `url` | `{url, title, text, chars, elapsed_ms}` |
+| `login` | (nenhum) | `{ok, message, elapsed_ms}` |
+
+`login()` usa `TCAPTCHA_LOGIN_USER` / `TCAPTCHA_LOGIN_PASS` do `.env` local:
+o chamador recebe apenas ok/mensagem — a senha nunca sai da máquina nem
+aparece em log. `fetch_page` reusa a sessão logada entre chamadas.
 
 Registro em qualquer cliente MCP (Claude Desktop, opencode, etc.):
 
