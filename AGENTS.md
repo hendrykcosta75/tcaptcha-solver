@@ -40,7 +40,7 @@ Rodar **os três checks** (ruff, mypy, pytest) antes de considerar pronto.
 | `src/tcaptcha_solver/human_drag.py` | arraste humano via CDP (pre-moves, jitter, ease-out, overshoot) |
 | `src/tcaptcha_solver/api.py` | FastAPI: `/solve`, `/session/*`, `/health`; um context Playwright por chamada |
 | `src/tcaptcha_solver/config.py` | Settings `TCAPTCHA_*` (lê `.env`) |
-| `src/tcaptcha_solver/mcp_server.py` | MCP server (stdio): `fetch_page(url)` → `{title, text}` e `login(username?, password?)` (sem params → fallback `.env`; senha nunca retornada/logada); sessão persistente entre chamadas |
+| `src/tcaptcha_solver/mcp_server.py` | MCP server (stdio): `fetch_page(url)` e `login(url?, username?, password?)` (sem params → fallback `.env`; senha nunca retornada/logada); erros de uso **retornados** como `{ok:false, error}`; sessão persistente entre chamadas |
 | `scripts/test_solve.py` | dry-run e2e com debug em `artifacts/solve_test/` |
 | `scripts/harness.py` | cliente Python de exemplo da API |
 
@@ -95,7 +95,13 @@ sucesso = resposta de `cap_union_new_verify` com `errorCode: "0"`.
    um login OK (falso positivo já acontecido). Falha = volta pro form **sem
    mensagem de erro visível**. Testar login só com credenciais dummy
    (usuário inexistente, passadas como params): falhas de login são contadas
-   no servidor. Params de `login` vêm sempre juntos (os dois ou nenhum).
+   no servidor. Params de credencial vêm sempre juntos (os dois ou nenhum).
+9. **Exceções lançadas dentro de tools MCP viram `Error executing tool <nome>`
+   sem a mensagem** (o SDK v2 embrulha tudo em `UnexpectedToolError`; o
+   traceback original só aparece no stderr do server — `claude --debug`).
+   Por isso erros de uso são **retornados** como `{ok:false, error:"..."}` —
+   mantenham esse padrão ao adicionar tools. E o processo MCP só lê o `.env`
+   se o cwd for o do projeto: prefira passar `url` explícito nas tools.
 
 ## Testes
 
