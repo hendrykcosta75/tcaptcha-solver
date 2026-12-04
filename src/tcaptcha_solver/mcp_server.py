@@ -5,6 +5,10 @@ reused afterwards, so cookies persist across calls and the challenge flow runs
 at most once per process. Logs go to stderr only (stdout is the MCP channel).
 Credentials come from tool params or local config and are never returned
 or logged.
+
+Usage errors are RETURNED as {ok: false, error: "..."} — the MCP SDK wraps
+raised exceptions into a generic "Error executing tool <name>" that hides the
+message from callers (full traceback lands on this server's stderr).
 """
 
 from __future__ import annotations
@@ -65,7 +69,7 @@ async def fetch_page(url: str) -> dict[str, Any]:
         url: Full URL of the page to read (http or https).
     """
     if not url.startswith(("http://", "https://")):
-        raise ValueError("url must start with http:// or https://")
+        return {"ok": False, "error": "url must start with http:// or https://"}
 
     global _session_established
     t0 = time.perf_counter()
@@ -105,6 +109,7 @@ async def fetch_page(url: str) -> dict[str, Any]:
             text = text[:_MAX_CHARS] + "\n…[truncated]"
 
         return {
+            "ok": True,
             "url": page.url,
             "title": title,
             "text": text,
@@ -154,31 +159,39 @@ async def _login_outcome(page: Any, timeout: float) -> Outcome:
 
 
 @mcp.tool()
-async def login(username: str = "", password: str = "") -> dict[str, Any]:
-    """Log in on the platform using the locally configured credentials.
+async def login(
+    url: str = "", username: str = "", password: str = ""
+) -> dict[str, Any]:
+    """Log in on the platform with explicit or locally configured credentials.
 
     Fills the login form, handles any challenge that appears on the way and
     checks the outcome. Pass username and password to use specific
     credentials, or leave both empty to use the ones configured in the
     local service .env. Credentials are never returned or logged.
-    Returns {ok, message, credentials_source, elapsed_ms}.
+    Returns {ok, message, credentials_source, elapsed_ms}; usage problems
+    come back as {ok: false, error: "..."}.
 
     Args:
+        url: Page with the login form (falls back to the configured target URL).
         username: Account login to use (optional; with password, or neither).
         password: Account password to use (optional; with username, or neither).
     """
+    target = url or settings.target_url
     if bool(username) != bool(password):
-        raise ValueError("pass both username and password, or neither")
+        return {"ok": False, "error": "pass both username and password, or neither"}
     user = username or settings.login_user
     secret = password or settings.login_pass
     source = "params" if username else "config"
     if not user or not secret:
-        raise ValueError(
-            "no credentials: pass username+password or set TCAPTCHA_LOGIN_USER "
-            "and TCAPTCHA_LOGIN_PASS in the service .env"
-        )
-    if not settings.target_url:
-        raise ValueError("TCAPTCHA_TARGET_URL is not configured")
+        return {
+            "ok": False,
+            "error": "no credentials: pass username+password or set "
+            "TCAPTCHA_LOGIN_USER and TCAPTCHA_LOGIN_PASS in the service .env",
+        }
+    if not target:
+        return {"ok": False, "error": "no url: pass url or set TCAPTCHA_TARGET_URL"}
+    if not target.startswith(("http://", "https://")):
+        return {"ok": False, "error": "url must start with http:// or https://"}
 
     global _session_established
     t0 = time.perf_counter()
@@ -189,7 +202,7 @@ async def login(username: str = "", password: str = "") -> dict[str, Any]:
         message = ""
         try:
             await page.goto(
-                settings.target_url,
+                target,
                 wait_until="domcontentloaded",
                 timeout=settings.page_load_timeout_ms,
             )
@@ -199,7 +212,7 @@ async def login(username: str = "", password: str = "") -> dict[str, Any]:
             await pw.wait_for(state="visible", timeout=10_000)
             form = pw.locator("xpath=ancestor::form[1]")
             if not await form.count():
-                raise ValueError("login form not found (no <form> around password field)")
+                return {"ok": False, "error": "login form not found"}
 
             await form.locator('input[type="text"]').first.fill(user)
             await pw.fill(secret)
